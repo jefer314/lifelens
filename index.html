@@ -1,0 +1,1703 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LifeLens — Activity Logger</title>
+  <style>
+    :root {
+      --glass-bg: rgba(255, 255, 255, 0.08);
+      --glass-border: rgba(255, 255, 255, 0.18);
+      --glass-shadow: rgba(0, 0, 0, 0.2);
+      --glass-highlight: rgba(255, 255, 255, 0.06);
+      --text: #e8e8ec;
+      --text-dim: rgba(255, 255, 255, 0.55);
+      --accent: #7ec8f8;
+      --accent-glow: rgba(126, 200, 248, 0.35);
+      --green: #5eeab4;
+      --green-glow: rgba(94, 234, 180, 0.3);
+      --red: #ff6b7a;
+      --orange: #f5b868;
+      --purple: #c88cf0;
+      --radius: 16px;
+      --blur: 18px;
+
+      /* Category colors */
+      --cat-work: #7ec8f8;
+      --cat-play: #f5b868;
+      --cat-study: #5eeab4;
+      --cat-social: #c88cf0;
+      --cat-none: rgba(255,255,255,0.08);
+    }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+      color: var(--text);
+      min-height: 100vh;
+      overflow-x: hidden;
+      background-color: #0a0a1a;
+      background-image: url('bg.png');
+      background-size: cover;
+      background-position: center center;
+      background-repeat: no-repeat;
+      background-attachment: fixed;
+    }
+
+    body::before {
+      content: '';
+      position: fixed;
+      top: 0; left: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 0;
+      background: linear-gradient(
+        135deg,
+        rgba(30, 40, 80, 0.55),
+        rgba(20, 25, 50, 0.45),
+        rgba(40, 25, 60, 0.50),
+        rgba(15, 30, 55, 0.55)
+      );
+      background-size: 400% 400%;
+      animation: gradientShift 20s ease-in-out infinite;
+      pointer-events: none;
+    }
+    @keyframes gradientShift {
+      0%, 100% { background-position: 0% 50%; }
+      25% { background-position: 100% 0%; }
+      50% { background-position: 100% 100%; }
+      75% { background-position: 0% 100%; }
+    }
+
+    /* ── Tab Navigation ──────────────────────────────────────────────────── */
+    .tab-nav {
+      position: sticky; top: 12px; z-index: 20;
+      margin: 12px 16px 0;
+      display: flex;
+      gap: 4px;
+      padding: 4px;
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.06);
+      backdrop-filter: blur(22px) saturate(160%);
+      -webkit-backdrop-filter: blur(22px) saturate(160%);
+      border: 1px solid var(--glass-border);
+      box-shadow: 0 8px 32px rgba(0,0,0,0.25), inset 0 1px 0 rgba(255,255,255,0.05);
+    }
+    .tab-btn {
+      flex: 1;
+      padding: 11px 20px;
+      border: none;
+      border-radius: 11px;
+      background: transparent;
+      color: var(--text-dim);
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.3s ease;
+      font-family: inherit;
+      position: relative;
+    }
+    .tab-btn:hover {
+      color: #fff;
+      background: rgba(255,255,255,0.05);
+    }
+    .tab-btn.active {
+      color: #fff;
+      background: rgba(255,255,255,0.12);
+      box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+    }
+    .tab-btn .tab-badge {
+      display: inline-block;
+      font-size: 10px;
+      padding: 1px 8px;
+      border-radius: 10px;
+      margin-left: 6px;
+      font-weight: 700;
+      vertical-align: middle;
+      animation: pulse-badge 2s ease-in-out infinite;
+    }
+    .tab-btn .tab-badge.aggregating {
+      background: rgba(245,184,104,0.2);
+      color: var(--orange);
+    }
+    @keyframes pulse-badge {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.5; }
+    }
+
+    /* ── Tab content panels ──────────────────────────────────────────────── */
+    .tab-panel {
+      display: none;
+    }
+    .tab-panel.active {
+      display: block;
+    }
+    #panel-qa {
+      height: calc(100vh - 200px);
+      display: none;
+      flex-direction: column;
+    }
+    #panel-qa.active {
+      display: flex;
+    }
+
+    /* ── Header ──────────────────────────────────────────────────────────── */
+    .header {
+      margin: 8px 16px 0;
+      padding: 12px 20px;
+      border-radius: var(--radius);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: rgba(255, 255, 255, 0.04);
+      backdrop-filter: blur(16px) saturate(140%);
+      -webkit-backdrop-filter: blur(16px) saturate(140%);
+      border: 1px solid rgba(255,255,255,0.1);
+    }
+    .header h1 {
+      font-size: 20px; font-weight: 700;
+      letter-spacing: -0.02em;
+      background: linear-gradient(135deg, #d0e8ff, #ffffff, #b8d8ff);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+    .header h1 span {
+      background: linear-gradient(135deg, #6ec6ff, #a0e0ff);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+    .status-badge {
+      font-size: 11px; padding: 5px 14px; border-radius: 20px;
+      font-weight: 600; letter-spacing: 0.03em;
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid;
+      transition: all 0.4s ease;
+    }
+    .status-badge.running {
+      background: rgba(94, 234, 180, 0.12);
+      border-color: rgba(94, 234, 180, 0.3);
+      color: var(--green);
+      box-shadow: 0 0 16px var(--green-glow);
+    }
+    .status-badge.paused {
+      background: rgba(245, 184, 104, 0.12);
+      border-color: rgba(245, 184, 104, 0.3);
+      color: var(--orange);
+      box-shadow: 0 0 16px rgba(245, 184, 104, 0.25);
+    }
+
+    /* ── Stats ───────────────────────────────────────────────────────────── */
+    .stats {
+      display: flex; gap: 28px;
+      margin: 8px 16px 0;
+      padding: 10px 20px;
+      border-radius: var(--radius);
+      font-size: 12px; color: var(--text-dim);
+      background: rgba(255, 255, 255, 0.05);
+      backdrop-filter: blur(16px) saturate(140%);
+      -webkit-backdrop-filter: blur(16px) saturate(140%);
+      border: 1px solid rgba(255,255,255,0.12);
+      box-shadow: 0 4px 20px rgba(0,0,0,0.2), inset 0 1px 0 rgba(255,255,255,0.04);
+    }
+    .stats strong { color: #fff; font-weight: 600; font-size: 14px; }
+
+    /* ── Entry list (时间线 tab) ─────────────────────────────────────────── */
+    .entry-list {
+      padding: 4px 0 90px;
+    }
+    .entry {
+      margin: 8px 16px;
+      padding: 16px 20px;
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.05);
+      backdrop-filter: blur(14px) saturate(130%);
+      -webkit-backdrop-filter: blur(14px) saturate(130%);
+      border: 1px solid rgba(255, 255, 255, 0.13);
+      box-shadow: 0 4px 20px rgba(0,0,0,0.18), inset 0 1px 0 rgba(255,255,255,0.04);
+      animation: fadeIn 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+    .entry:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 8px 28px rgba(0,0,0,0.28), inset 0 1px 0 rgba(255,255,255,0.06);
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(-12px) scale(0.97); }
+      to   { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .entry-time {
+      font-size: 11px; color: var(--text-dim);
+      margin-bottom: 8px;
+      display: flex; justify-content: space-between;
+      align-items: center;
+    }
+    .entry-time .img-path {
+      font-family: 'SF Mono', 'Cascadia Code', 'Consolas', monospace;
+      font-size: 10px;
+      opacity: 0.55;
+    }
+    .entry-activities {
+      list-style: none;
+      display: flex; flex-direction: column; gap: 5px;
+    }
+    .entry-activities li {
+      font-size: 13px; line-height: 1.6;
+      padding-left: 16px; position: relative;
+      color: rgba(255,255,255,0.85);
+    }
+    .entry-activities li::before {
+      content: '';
+      position: absolute;
+      left: 2px; top: 9px;
+      width: 6px; height: 6px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 8px var(--accent-glow);
+    }
+    .entry-activities li.empty {
+      color: var(--text-dim);
+      font-style: italic;
+    }
+    .entry-activities li.empty::before {
+      background: rgba(255,255,255,0.3);
+      box-shadow: none;
+    }
+
+    /* ── Placeholder ─────────────────────────────────────────────────────── */
+    .placeholder {
+      margin: 40px 16px;
+      padding: 40px;
+      text-align: center;
+      border-radius: var(--radius);
+      background: rgba(255, 255, 255, 0.04);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px dashed rgba(255,255,255,0.15);
+      color: var(--text-dim);
+      font-size: 14px;
+    }
+    .placeholder .pulse-ring {
+      display: inline-block;
+      width: 12px; height: 12px;
+      margin-right: 8px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 12px var(--accent-glow);
+      animation: pulse 1.8s ease-in-out infinite;
+      vertical-align: middle;
+    }
+    @keyframes pulse {
+      0%, 100% { transform: scale(1); opacity: 0.8; }
+      50% { transform: scale(1.6); opacity: 0.3; }
+    }
+
+    /* ── Footer ──────────────────────────────────────────────────────────── */
+    .footer {
+      position: fixed; bottom: 12px; left: 16px; right: 16px; z-index: 5;
+      padding: 10px;
+      border-radius: 12px;
+      font-size: 11px; color: var(--text-dim);
+      text-align: center;
+      background: rgba(255, 255, 255, 0.04);
+      backdrop-filter: blur(14px) saturate(140%);
+      -webkit-backdrop-filter: blur(14px) saturate(140%);
+      border: 1px solid rgba(255,255,255,0.1);
+      box-shadow: 0 4px 20px rgba(0,0,0,0.2);
+    }
+
+    /* ── Scrollbar ───────────────────────────────────────────────────────── */
+    ::-webkit-scrollbar { width: 5px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(255,255,255,0.12);
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.22); }
+
+    /* ── Water droplets ──────────────────────────────────────────────────── */
+    .droplet {
+      position: fixed;
+      border-radius: 50%;
+      background: radial-gradient(
+        circle at 40% 35%,
+        rgba(255,255,255,0.12) 0%,
+        rgba(255,255,255,0.02) 60%,
+        transparent 100%
+      );
+      pointer-events: none;
+      z-index: 0;
+    }
+    .droplet.d1 { width: 180px; height: 180px; top: -40px; right: -50px; }
+    .droplet.d2 { width: 120px; height: 120px; bottom: 80px; left: -30px;
+      animation: floatDrop 8s ease-in-out infinite; }
+    .droplet.d3 { width: 90px; height: 90px; top: 35%; right: 20px;
+      animation: floatDrop 6s ease-in-out 2s infinite; }
+    @keyframes floatDrop {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-16px); }
+    }
+
+    /* ═══════════════════════════════════════════════════════════════════════
+       DYNAMIC TAB STYLES
+       ═══════════════════════════════════════════════════════════════════ */
+
+    /* ── Aggregation status bar ──────────────────────────────────────────── */
+    .agg-status {
+      margin: 8px 16px 0;
+      padding: 10px 16px;
+      border-radius: 12px;
+      font-size: 12px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: rgba(255, 255, 255, 0.05);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255,255,255,0.12);
+      transition: all 0.4s ease;
+    }
+    .agg-status.idle {
+      color: var(--text-dim);
+    }
+    .agg-status.processing {
+      color: var(--orange);
+      border-color: rgba(245,184,104,0.3);
+      box-shadow: 0 0 20px rgba(245,184,104,0.15);
+    }
+    .agg-spinner {
+      width: 14px; height: 14px;
+      border: 2px solid rgba(245,184,104,0.4);
+      border-top-color: var(--orange);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+      display: none;
+    }
+    .agg-status.processing .agg-spinner { display: block; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── Heatmap ─────────────────────────────────────────────────────────── */
+    .heatmap-container {
+      margin: 8px 16px 0;
+      padding: 16px 18px;
+      border-radius: var(--radius);
+      background: rgba(255, 255, 255, 0.04);
+      backdrop-filter: blur(14px) saturate(130%);
+      -webkit-backdrop-filter: blur(14px) saturate(130%);
+      border: 1px solid rgba(255,255,255,0.13);
+      box-shadow: 0 4px 20px rgba(0,0,0,0.18);
+    }
+    .heatmap-header {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 10px;
+    }
+    .heatmap-header h3 {
+      font-size: 13px; color: var(--text-dim);
+      font-weight: 500;
+    }
+    .heatmap-legend {
+      display: flex; gap: 10px; font-size: 10px; color: var(--text-dim);
+      align-items: center;
+    }
+    .heatmap-legend span { display: flex; align-items: center; gap: 4px; }
+    .legend-dot {
+      width: 10px; height: 10px; border-radius: 3px; display: inline-block;
+    }
+    .legend-dot.work { background: var(--cat-work); }
+    .legend-dot.play { background: var(--cat-play); }
+    .legend-dot.study { background: var(--cat-study); }
+    .legend-dot.social { background: var(--cat-social); }
+    .legend-dot.none { background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.1); }
+
+    .heatmap-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .heatmap-row {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+    }
+    .heatmap-row-label {
+      font-size: 9px; color: var(--text-dim);
+      width: 32px; text-align: right; margin-right: 4px;
+      flex-shrink: 0;
+    }
+    .heatmap-cell {
+      width: 14px; height: 14px;
+      border-radius: 3px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      position: relative;
+      flex-shrink: 0;
+    }
+    .heatmap-cell:hover {
+      transform: scale(1.5);
+      z-index: 5;
+      box-shadow: 0 0 12px rgba(255,255,255,0.3);
+    }
+    .heatmap-cell.work { background: var(--cat-work); }
+    .heatmap-cell.play { background: var(--cat-play); }
+    .heatmap-cell.study { background: var(--cat-study); }
+    .heatmap-cell.social { background: var(--cat-social); }
+    .heatmap-cell.none { background: var(--cat-none); }
+    .heatmap-cell.aggregating {
+      background: rgba(245,184,104,0.3);
+      animation: pulse-cell 1.2s ease-in-out infinite;
+    }
+    .heatmap-cell.selected {
+      outline: 2px solid #fff;
+      outline-offset: 1px;
+      z-index: 6;
+    }
+    @keyframes pulse-cell {
+      0%, 100% { opacity: 0.4; }
+      50% { opacity: 1; }
+    }
+
+    /* Heatmap tooltip */
+    .heatmap-tooltip {
+      position: fixed;
+      z-index: 100;
+      padding: 10px 14px;
+      border-radius: 10px;
+      background: rgba(20,20,40,0.95);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid rgba(255,255,255,0.2);
+      font-size: 11px;
+      color: #fff;
+      pointer-events: none;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+      max-width: 200px;
+      line-height: 1.5;
+    }
+
+    /* ── Filter Bar ──────────────────────────────────────────────────────── */
+    .filter-bar {
+      margin: 10px 16px 0;
+      display: flex; gap: 8px;
+      flex-wrap: wrap;
+    }
+    .filter-input {
+      flex: 1;
+      min-width: 120px;
+      padding: 9px 14px;
+      border-radius: 12px;
+      border: 1px solid rgba(255,255,255,0.15);
+      background: rgba(255,255,255,0.06);
+      color: #fff;
+      font-size: 13px;
+      font-family: inherit;
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    .filter-input::placeholder { color: rgba(255,255,255,0.35); }
+    .filter-input:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 12px var(--accent-glow);
+    }
+    .filter-select {
+      padding: 9px 12px;
+      border-radius: 12px;
+      border: 1px solid rgba(255,255,255,0.15);
+      background: rgba(255,255,255,0.06);
+      color: #fff;
+      font-size: 12px;
+      font-family: inherit;
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      outline: none;
+      cursor: pointer;
+    }
+    .filter-select option {
+      background: #1a1a2e;
+      color: #fff;
+    }
+    .filter-clear {
+      padding: 9px 14px;
+      border-radius: 12px;
+      border: 1px solid rgba(255,255,255,0.12);
+      background: rgba(255,255,255,0.04);
+      color: var(--text-dim);
+      font-size: 12px;
+      cursor: pointer;
+      font-family: inherit;
+      transition: all 0.2s;
+    }
+    .filter-clear:hover { color: #fff; background: rgba(255,255,255,0.1); }
+
+    /* ── Aggregation Timeline ────────────────────────────────────────────── */
+    .agg-timeline {
+      margin: 10px 16px;
+      padding-bottom: 100px;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .agg-card {
+      padding: 16px 20px;
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.05);
+      backdrop-filter: blur(14px) saturate(130%);
+      -webkit-backdrop-filter: blur(14px) saturate(130%);
+      border: 1px solid rgba(255, 255, 255, 0.13);
+      box-shadow: 0 4px 20px rgba(0,0,0,0.18), inset 0 1px 0 rgba(255,255,255,0.04);
+      cursor: pointer;
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
+      animation: fadeIn 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .agg-card:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 8px 28px rgba(0,0,0,0.28), inset 0 1px 0 rgba(255,255,255,0.06);
+    }
+    .agg-card-header {
+      display: flex; justify-content: space-between; align-items: flex-start;
+      margin-bottom: 8px;
+    }
+    .agg-card-title {
+      font-size: 15px; font-weight: 700;
+      color: #fff;
+      line-height: 1.3;
+    }
+    .agg-card-badges {
+      display: flex; gap: 6px; flex-shrink: 0;
+    }
+    .agg-card-time {
+      font-size: 11px; color: var(--text-dim);
+      margin-bottom: 8px;
+    }
+    .agg-card-desc {
+      font-size: 12px; color: rgba(255,255,255,0.7);
+      line-height: 1.6;
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      margin-bottom: 10px;
+    }
+    .agg-card-tags {
+      display: flex; gap: 6px; flex-wrap: wrap;
+    }
+
+    /* Category badge */
+    .cat-badge {
+      font-size: 10px; padding: 3px 10px;
+      border-radius: 10px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+    .cat-badge.娱乐 {
+      background: rgba(245,184,104,0.15);
+      color: var(--cat-play);
+      border: 1px solid rgba(245,184,104,0.3);
+    }
+    .cat-badge.工作 {
+      background: rgba(126,200,248,0.15);
+      color: var(--cat-work);
+      border: 1px solid rgba(126,200,248,0.3);
+    }
+    .cat-badge.学习 {
+      background: rgba(94,234,180,0.15);
+      color: var(--cat-study);
+      border: 1px solid rgba(94,234,180,0.3);
+    }
+    .cat-badge.社交 {
+      background: rgba(200,140,240,0.15);
+      color: var(--cat-social);
+      border: 1px solid rgba(200,140,240,0.3);
+    }
+
+    /* Software tag */
+    .sw-tag {
+      font-size: 10px; padding: 3px 10px;
+      border-radius: 10px;
+      background: rgba(255,255,255,0.08);
+      color: rgba(255,255,255,0.7);
+      border: 1px solid rgba(255,255,255,0.12);
+    }
+    .sw-tag.active-filter {
+      background: rgba(126,200,248,0.15);
+      color: var(--accent);
+      border-color: rgba(126,200,248,0.3);
+    }
+
+    /* ── Load more ───────────────────────────────────────────────────────── */
+    .load-more {
+      display: block;
+      width: calc(100% - 32px);
+      margin: 4px 16px;
+      padding: 12px;
+      border-radius: 12px;
+      border: 1px solid rgba(255,255,255,0.12);
+      background: rgba(255,255,255,0.04);
+      color: var(--text-dim);
+      font-size: 13px;
+      cursor: pointer;
+      font-family: inherit;
+      text-align: center;
+      transition: all 0.2s;
+    }
+    .load-more:hover {
+      color: #fff;
+      background: rgba(255,255,255,0.08);
+    }
+
+    /* ── Detail Modal ────────────────────────────────────────────────────── */
+    .modal-overlay {
+      position: fixed; inset: 0; z-index: 1000;
+      background: rgba(0,0,0,0.6);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      display: flex; align-items: center; justify-content: center;
+      animation: fadeIn 0.2s ease;
+    }
+    .modal-overlay.hidden { display: none; }
+    .modal-content {
+      width: calc(100vw - 40px);
+      max-width: 500px;
+      max-height: 80vh;
+      overflow-y: auto;
+      padding: 24px;
+      border-radius: 18px;
+      background: rgba(25, 25, 50, 0.95);
+      backdrop-filter: blur(24px) saturate(160%);
+      -webkit-backdrop-filter: blur(24px) saturate(160%);
+      border: 1px solid rgba(255,255,255,0.18);
+      box-shadow: 0 16px 64px rgba(0,0,0,0.5);
+    }
+    .modal-close {
+      float: right;
+      width: 32px; height: 32px;
+      border-radius: 50%;
+      border: 1px solid rgba(255,255,255,0.15);
+      background: rgba(255,255,255,0.06);
+      color: #fff;
+      font-size: 16px;
+      cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      transition: background 0.2s;
+    }
+    .modal-close:hover { background: rgba(255,255,255,0.15); }
+    .modal-title {
+      font-size: 20px; font-weight: 700; color: #fff;
+      margin-bottom: 6px; padding-right: 40px;
+    }
+    .modal-meta {
+      font-size: 11px; color: var(--text-dim);
+      margin-bottom: 16px;
+    }
+    .modal-desc {
+      font-size: 13px; color: rgba(255,255,255,0.8);
+      line-height: 1.8;
+      margin-bottom: 16px;
+    }
+    .modal-section {
+      margin-bottom: 14px;
+    }
+    .modal-section h4 {
+      font-size: 12px; color: var(--text-dim);
+      margin-bottom: 6px; text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    /* ── Empty state ─────────────────────────────────────────────────────── */
+    .empty-state {
+      padding: 40px 20px;
+      text-align: center;
+      color: var(--text-dim);
+      font-size: 13px;
+    }
+    .empty-state .icon {
+      font-size: 36px;
+      margin-bottom: 10px;
+      opacity: 0.5;
+    }
+
+    /* ── QA Tab ──────────────────────────────────────────────────────────── */
+    .qa-chat {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-height: 0;
+    }
+    .qa-welcome {
+      text-align: center;
+      padding: 40px 20px;
+      color: var(--text-dim);
+      font-size: 14px;
+      line-height: 1.8;
+    }
+    .qa-welcome-icon { font-size: 40px; margin-bottom: 8px; opacity: 0.6; }
+    .qa-welcome small { font-size: 11px; opacity: 0.6; }
+
+    .qa-bubble {
+      max-width: 92%;
+      padding: 12px 16px;
+      border-radius: 16px;
+      font-size: 13px;
+      line-height: 1.6;
+      animation: fadeIn 0.3s ease;
+    }
+    .qa-bubble.user {
+      align-self: flex-end;
+      background: rgba(126,200,248,0.15);
+      border: 1px solid rgba(126,200,248,0.25);
+      color: #fff;
+      border-bottom-right-radius: 4px;
+    }
+    .qa-bubble.answer {
+      align-self: flex-start;
+      background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(255,255,255,0.12);
+      color: rgba(255,255,255,0.9);
+      border-bottom-left-radius: 4px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .qa-bubble.search-step {
+      align-self: flex-start;
+      background: transparent;
+      border: 1px dashed rgba(255,255,255,0.1);
+      color: var(--text-dim);
+      font-size: 11px;
+      padding: 8px 14px;
+      border-radius: 10px;
+      max-width: 95%;
+    }
+    .qa-bubble.search-step .search-detail {
+      display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px;
+    }
+    .qa-bubble.search-step .search-kw {
+      background: rgba(245,184,104,0.15);
+      color: var(--orange);
+      padding: 2px 8px;
+      border-radius: 8px;
+      font-size: 10px;
+    }
+    .qa-bubble.loading {
+      align-self: flex-start;
+      background: transparent;
+      color: var(--text-dim);
+      font-size: 12px;
+      padding: 8px 14px;
+    }
+    .qa-bubble.loading .dot-pulse {
+      display: inline-block;
+      animation: dotPulse 1.4s infinite;
+    }
+    @keyframes dotPulse {
+      0%, 80%, 100% { opacity: 0.2; }
+      40% { opacity: 1; }
+    }
+
+    .qa-input-area {
+      position: sticky; bottom: 0;
+      margin: 8px 16px;
+      padding: 10px;
+      border-radius: 14px;
+      background: rgba(255,255,255,0.06);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid rgba(255,255,255,0.14);
+      display: flex; gap: 8px;
+      align-items: flex-end;
+      box-shadow: 0 -4px 20px rgba(0,0,0,0.2);
+    }
+    .qa-input {
+      flex: 1;
+      padding: 10px 14px;
+      border-radius: 10px;
+      border: 1px solid rgba(255,255,255,0.12);
+      background: rgba(255,255,255,0.05);
+      color: #fff;
+      font-size: 13px;
+      font-family: inherit;
+      resize: none;
+      outline: none;
+      line-height: 1.5;
+      min-height: 40px;
+      max-height: 100px;
+    }
+    .qa-input::placeholder { color: rgba(255,255,255,0.3); }
+    .qa-input:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 10px var(--accent-glow);
+    }
+    .qa-send-btn {
+      padding: 10px 20px;
+      border-radius: 10px;
+      border: 1px solid rgba(126,200,248,0.3);
+      background: rgba(126,200,248,0.15);
+      color: var(--accent);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      font-family: inherit;
+      transition: all 0.2s;
+      white-space: nowrap;
+    }
+    .qa-send-btn:hover {
+      background: rgba(126,200,248,0.25);
+      box-shadow: 0 0 14px var(--accent-glow);
+    }
+    .qa-send-btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+  </style>
+</head>
+<body>
+  <!-- Decorative droplets -->
+  <div class="droplet d1"></div>
+  <div class="droplet d2"></div>
+  <div class="droplet d3"></div>
+
+  <!-- Tab Navigation -->
+  <div class="tab-nav">
+    <button class="tab-btn active" data-tab="timeline">📋 时间线</button>
+    <button class="tab-btn" data-tab="dynamic" id="dynamicTabBtn">
+      📊 动态
+      <span class="tab-badge aggregating hidden" id="aggregatingBadge">汇总中</span>
+    </button>
+    <button class="tab-btn" data-tab="qa">💬 问答</button>
+  </div>
+
+  <div class="header">
+    <h1>🔬 Life<span>Lens</span></h1>
+    <span class="status-badge running" id="statusBadge">● Running</span>
+  </div>
+
+  <div class="stats">
+    <div>Screenshots: <strong id="statCount">0</strong></div>
+    <div>Today: <strong id="statToday">0</strong></div>
+    <div>Last capture: <strong id="statLast">—</strong></div>
+  </div>
+
+  <!-- ═══ TAB: 时间线 (existing timeline) ═══ -->
+  <div class="tab-panel active" id="panel-timeline">
+    <div class="entry-list" id="entryList">
+      <div class="placeholder">
+        <span class="pulse-ring"></span> Waiting for first screenshot…
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══ TAB: 动态 ═══ -->
+  <div class="tab-panel" id="panel-dynamic">
+    <!-- Aggregation status -->
+    <div class="agg-status idle" id="aggStatus">
+      <div class="agg-spinner"></div>
+      <span id="aggStatusText">汇总状态：空闲</span>
+    </div>
+
+    <!-- Heatmap -->
+    <div class="heatmap-container" id="heatmapContainer">
+      <div class="heatmap-header">
+        <h3>🔥 活动热力图</h3>
+        <div class="heatmap-legend">
+          <span><span class="legend-dot work"></span>工作</span>
+          <span><span class="legend-dot play"></span>娱乐</span>
+          <span><span class="legend-dot study"></span>学习</span>
+          <span><span class="legend-dot social"></span>社交</span>
+          <span><span class="legend-dot none"></span>无</span>
+        </div>
+      </div>
+      <div class="heatmap-grid" id="heatmapGrid">
+        <div class="empty-state"><div class="icon">📊</div>暂无汇总数据</div>
+      </div>
+    </div>
+    <div class="heatmap-tooltip hidden" id="heatmapTooltip"></div>
+
+    <!-- Filter Bar -->
+    <div class="filter-bar">
+      <input type="text" class="filter-input" id="filterProject" placeholder="🔍 搜索项目名称..." />
+      <input type="text" class="filter-input" id="filterSoftware" placeholder="🏷️ 搜索软件..." />
+      <select class="filter-select" id="filterTime">
+        <option value="all">📅 全部时间</option>
+        <option value="today">今天</option>
+        <option value="yesterday">昨天</option>
+        <option value="3days">最近3天</option>
+        <option value="7days">最近7天</option>
+      </select>
+      <button class="filter-clear" id="filterClear">✕ 清除筛选</button>
+    </div>
+
+    <!-- Aggregation Timeline -->
+    <div class="agg-timeline" id="aggTimeline">
+      <div class="empty-state" id="timelineEmpty">
+        <div class="icon">📭</div>暂无汇总数据<br><small>每10分钟自动生成活动摘要</small>
+      </div>
+    </div>
+    <button class="load-more hidden" id="loadMoreBtn">加载更多...</button>
+  </div>
+
+  <!-- ═══ TAB: 问答 ═══ -->
+  <div class="tab-panel" id="panel-qa">
+    <div class="qa-chat" id="qaChat">
+      <div class="qa-welcome">
+        <div class="qa-welcome-icon">💬</div>
+        <div>基于你的活动记录，向我提问</div>
+        <small>例如："我今天主要在做什么？"、"昨天用了哪些软件？"<br>"我工作最集中的时段是什么时候？"</small>
+      </div>
+    </div>
+    <div class="qa-input-area">
+      <textarea class="qa-input" id="qaInput" rows="2" placeholder="输入问题..."
+                onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();askQuestion();}"></textarea>
+      <button class="qa-send-btn" id="qaSendBtn" onclick="askQuestion()">发送</button>
+    </div>
+  </div>
+
+  <!-- Detail Modal -->
+  <div class="modal-overlay hidden" id="detailModal">
+    <div class="modal-content" id="modalContent">
+      <!-- Filled by JS -->
+    </div>
+  </div>
+
+  <div class="footer">
+    Minimize to tray to run in background · Right-click tray icon for menu
+  </div>
+
+  <script>
+    // ═══════════════════════════════════════════════════════════════════════
+    // HELPERS
+    // ═══════════════════════════════════════════════════════════════════════
+    const $ = (sel) => document.querySelector(sel);
+    const $$ = (sel) => document.querySelectorAll(sel);
+
+    function fmtTime(iso) {
+      const d = new Date(iso);
+      return d.toLocaleTimeString('zh-CN', { hour12: false });
+    }
+
+    function fmtDateShort(iso) {
+      const d = new Date(iso);
+      return `${d.getMonth()+1}/${d.getDate()} ${d.toLocaleTimeString('zh-CN', { hour12: false })}`;
+    }
+
+    function fmtTimeRange(startIso, endIso) {
+      const s = new Date(startIso);
+      const e = new Date(endIso);
+      return `${s.toLocaleTimeString('zh-CN', { hour12: false })} - ${e.toLocaleTimeString('zh-CN', { hour12: false })}`;
+    }
+
+    function isToday(iso) {
+      const d = new Date(iso);
+      const now = new Date();
+      return d.toDateString() === now.toDateString();
+    }
+
+    function escapeHtml(str) {
+      const div = document.createElement('div');
+      div.textContent = str;
+      return div.innerHTML;
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // TAB SWITCHING
+    // ═══════════════════════════════════════════════════════════════════════
+    const tabBtns = $$('.tab-btn');
+    const tabPanels = $$('.tab-panel');
+
+    tabBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        const tabName = btn.dataset.tab;
+        tabBtns.forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        tabPanels.forEach(p => p.classList.remove('active'));
+        $(`#panel-${tabName}`).classList.add('active');
+
+        // Load dynamic data when switching to dynamic tab
+        if (tabName === 'dynamic') {
+          loadDynamicTabData();
+        }
+      });
+    });
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // STATE
+    // ═══════════════════════════════════════════════════════════════════════
+    let totalCount = 0;
+    let todayCount = 0;
+    let allAggregations = [];
+    let heatmapData = [];
+    let selectedBucket = null;
+    let timelineOffset = 0;
+    const PAGE_SIZE = 30;
+    let activeSwFilter = null;
+    let latestQueueKeys = [];
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // TIMELINE TAB (existing)
+    // ═══════════════════════════════════════════════════════════════════════
+    const entryList = $('#entryList');
+    const statusBadge = $('#statusBadge');
+
+    function addEntry(entry) {
+      totalCount++;
+      if (isToday(entry.timestamp)) todayCount++;
+
+      if (totalCount === 1) {
+        entryList.innerHTML = '';
+      }
+
+      const activities = (entry.activity || ['(No summary)'])
+        .filter(s => s && s.trim());
+
+      const div = document.createElement('div');
+      div.className = 'entry';
+      div.innerHTML = `
+        <div class="entry-time">
+          <span>🕐 ${fmtTime(entry.timestamp)}</span>
+          <span class="img-path">${entry.image_path || ''}</span>
+        </div>
+        <ul class="entry-activities">
+          ${activities.map(a =>
+            `<li class="${a.startsWith('(') ? 'empty' : ''}">${escapeHtml(a)}</li>`
+          ).join('')}
+        </ul>
+      `;
+
+      entryList.prepend(div);
+
+      while (entryList.children.length > 200) {
+        entryList.lastElementChild.remove();
+      }
+
+      updateStats();
+    }
+
+    function updateStats() {
+      $('#statCount').textContent = totalCount;
+      $('#statToday').textContent = todayCount;
+      if (totalCount > 0) {
+        $('#statLast').textContent = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+      }
+    }
+
+    if (window.lifeLens) {
+      window.lifeLens.onNewEntry((entry) => {
+        addEntry(entry);
+      });
+
+      window.lifeLens.onStatus(({ isRunning }) => {
+        if (isRunning) {
+          statusBadge.textContent = '● Running';
+          statusBadge.className = 'status-badge running';
+        } else {
+          statusBadge.textContent = '⏸ Paused';
+          statusBadge.className = 'status-badge paused';
+        }
+      });
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // DYNAMIC TAB
+    // ═══════════════════════════════════════════════════════════════════════
+
+    // ── Aggregation Status ─────────────────────────────────────────────────
+    function updateAggStatus(status) {
+      const el = $('#aggStatus');
+      const text = $('#aggStatusText');
+      const badge = $('#aggregatingBadge');
+
+      if (!el || !text) return;
+
+      latestQueueKeys = status.queueKeys || [];
+
+      if (status.isAggregating || status.queueSize > 0) {
+        el.className = 'agg-status processing';
+        const queueInfo = status.queueSize > 0 ? ` (队列: ${status.queueSize})` : '';
+        text.textContent = `汇总中...${queueInfo}`;
+        badge.classList.remove('hidden');
+      } else {
+        el.className = 'agg-status idle';
+        text.textContent = '汇总状态：空闲';
+        badge.classList.add('hidden');
+      }
+    }
+
+    if (window.lifeLens) {
+      window.lifeLens.onAggregationStatus((status) => {
+        updateAggStatus(status);
+      });
+
+      window.lifeLens.onNewAggregation((agg) => {
+        // Prepend new aggregation to our cache
+        allAggregations.unshift(agg);
+        heatmapData.unshift(agg);
+        refreshHeatmap();
+        refreshTimeline();
+        updateAggStatus({ isAggregating: false, queueSize: 0 });
+      });
+    }
+
+    // ── Heatmap ────────────────────────────────────────────────────────────
+    const CAT_COLORS = {
+      '工作': 'work',
+      '娱乐': 'play',
+      '学习': 'study',
+      '社交': 'social',
+    };
+
+    function getCellClass(bucketKey, aggMap, aggQueue) {
+      if (aggQueue && aggQueue.includes(bucketKey)) return 'aggregating';
+      const agg = aggMap[bucketKey];
+      if (!agg) return 'none';
+      return CAT_COLORS[agg.category] || 'none';
+    }
+
+    function buildHeatmapGrid(data, aggQueueKeys) {
+      const grid = $('#heatmapGrid');
+      if (!grid) return;
+
+      // Build a map: bucket_key -> agg
+      const aggMap = {};
+      data.forEach(a => { aggMap[a.bucket_key] = a; });
+
+      // Determine the time range to display
+      // Show from `now` back to earliest data, up to ~72 cells max
+      const now = new Date();
+      // Round current time to next 10-min boundary
+      const currentBucket = new Date(now);
+      currentBucket.setSeconds(0, 0);
+      currentBucket.setMinutes(Math.floor(currentBucket.getMinutes() / 10) * 10);
+
+      // Go back 12 hours = 72 cells
+      const totalCells = 72; // 12 hours
+      const cells = [];
+      for (let i = totalCells - 1; i >= 0; i--) {
+        const bucketStart = new Date(currentBucket.getTime() - i * 10 * 60 * 1000);
+        const y = bucketStart.getFullYear();
+        const m = String(bucketStart.getMonth() + 1).padStart(2, '0');
+        const d = String(bucketStart.getDate()).padStart(2, '0');
+        const h = String(bucketStart.getHours()).padStart(2, '0');
+        const min = String(bucketStart.getMinutes()).padStart(2, '0');
+        const bucketKey = `${y}-${m}-${d}_${h}-${min}`;
+        cells.push({ bucketKey, bucketStart, label: `${h}:${min}` });
+      }
+
+      if (cells.length === 0) {
+        grid.innerHTML = '<div class="empty-state"><div class="icon">📊</div>暂无汇总数据</div>';
+        return;
+      }
+
+      // Group into rows of 6 cells each (~1 hour per row)
+      // Cells are in reverse chronological order (newest first)
+      const rows = [];
+      for (let i = 0; i < cells.length; i += 6) {
+        const rowCells = cells.slice(i, Math.min(i + 6, cells.length));
+        if (rowCells.length > 0) {
+          // Label is the hour of the first (newest) cell in the row
+          const labelHour = rowCells[0].bucketStart.getHours();
+          rows.push({ label: `${String(labelHour).padStart(2,'0')}:00`, cells: rowCells });
+        }
+      }
+
+      // Build HTML
+      let html = '';
+      for (const row of rows) {
+        html += '<div class="heatmap-row">';
+        html += `<span class="heatmap-row-label">${row.label}</span>`;
+        for (const cell of row.cells) {
+          const cls = getCellClass(cell.bucketKey, aggMap, aggQueueKeys);
+          const agg = aggMap[cell.bucketKey];
+          const selClass = (selectedBucket === cell.bucketKey) ? ' selected' : '';
+          const title = agg
+            ? `${cell.label} | ${agg.project_name || '?'} [${agg.category}]`
+            : `${cell.label} | 无数据`;
+          html += `<div class="heatmap-cell ${cls}${selClass}"
+                        data-bucket="${cell.bucketKey}"
+                        data-tooltip="${escapeHtml(title)}"
+                        title="${escapeHtml(title)}"></div>`;
+        }
+        html += '</div>';
+      }
+
+      grid.innerHTML = html;
+
+      // Attach click handlers
+      grid.querySelectorAll('.heatmap-cell').forEach(cell => {
+        cell.addEventListener('click', async (e) => {
+          const bucketKey = cell.dataset.bucket;
+          // Toggle selection
+          grid.querySelectorAll('.heatmap-cell').forEach(c => c.classList.remove('selected'));
+          cell.classList.add('selected');
+          selectedBucket = bucketKey;
+          await showAggregationDetail(bucketKey);
+        });
+
+        cell.addEventListener('mouseenter', (e) => {
+          showTooltip(e, cell.dataset.tooltip);
+        });
+        cell.addEventListener('mouseleave', hideTooltip);
+        cell.addEventListener('mousemove', (e) => {
+          moveTooltip(e);
+        });
+      });
+    }
+
+    function refreshHeatmap() {
+      buildHeatmapGrid(heatmapData, latestQueueKeys);
+    }
+
+    // ── Tooltip ────────────────────────────────────────────────────────────
+    const tooltipEl = $('#heatmapTooltip');
+
+    function showTooltip(e, text) {
+      if (!tooltipEl) return;
+      tooltipEl.textContent = text;
+      tooltipEl.classList.remove('hidden');
+      moveTooltip(e);
+    }
+
+    function moveTooltip(e) {
+      if (!tooltipEl) return;
+      tooltipEl.style.left = (e.clientX + 14) + 'px';
+      tooltipEl.style.top = (e.clientY - 42) + 'px';
+    }
+
+    function hideTooltip() {
+      if (!tooltipEl) return;
+      tooltipEl.classList.add('hidden');
+    }
+
+    // ── Timeline ───────────────────────────────────────────────────────────
+    function buildTimelineItem(agg) {
+      const div = document.createElement('div');
+      div.className = 'agg-card';
+      div.dataset.bucketKey = agg.bucket_key;
+
+      const timeRange = fmtTimeRange(agg.window_start, agg.window_end);
+      const desc = agg.description || '';
+      const truncated = desc.length > 150 ? desc.substring(0, 150) + '...' : desc;
+      const tags = (agg.software || []).map(sw => {
+        const activeCls = (activeSwFilter && sw.toLowerCase().includes(activeSwFilter.toLowerCase()))
+          ? ' active-filter' : '';
+        return `<span class="sw-tag${activeCls}">${escapeHtml(sw)}</span>`;
+      }).join('');
+
+      div.innerHTML = `
+        <div class="agg-card-header">
+          <span class="agg-card-title">${escapeHtml(agg.project_name || '(未知)')}</span>
+          <div class="agg-card-badges">
+            <span class="cat-badge ${escapeHtml(agg.category || '工作')}">${escapeHtml(agg.category || '工作')}</span>
+          </div>
+        </div>
+        <div class="agg-card-time">🕐 ${timeRange} · ${agg.entry_count || 0} 条记录</div>
+        <div class="agg-card-desc">${escapeHtml(truncated)}</div>
+        <div class="agg-card-tags">${tags || '<span style="font-size:10px;color:var(--text-dim)">无软件记录</span>'}</div>
+      `;
+
+      div.addEventListener('click', () => {
+        showAggregationDetail(agg.bucket_key);
+      });
+
+      // Clickable tag filters
+      div.querySelectorAll('.sw-tag').forEach(tag => {
+        tag.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const swName = tag.textContent.trim();
+          $('#filterSoftware').value = swName;
+          activeSwFilter = swName;
+          applyFilters();
+        });
+      });
+
+      return div;
+    }
+
+    function refreshTimeline() {
+      const container = $('#aggTimeline');
+      const emptyEl = $('#timelineEmpty');
+      const loadMoreBtn = $('#loadMoreBtn');
+
+      if (!container) return;
+
+      // Apply filters
+      let filtered = applyFilterToData(allAggregations);
+
+      if (filtered.length === 0) {
+        container.innerHTML = '';
+        container.appendChild(emptyEl);
+        emptyEl.classList.remove('hidden');
+        if (loadMoreBtn) loadMoreBtn.classList.add('hidden');
+        return;
+      }
+
+      emptyEl.classList.add('hidden');
+
+      // Show first page
+      const page = filtered.slice(0, PAGE_SIZE);
+      container.innerHTML = '';
+      page.forEach(agg => {
+        container.appendChild(buildTimelineItem(agg));
+      });
+
+      timelineOffset = PAGE_SIZE;
+
+      if (loadMoreBtn) {
+        if (filtered.length > PAGE_SIZE) {
+          loadMoreBtn.classList.remove('hidden');
+        } else {
+          loadMoreBtn.classList.add('hidden');
+        }
+      }
+    }
+
+    function loadMoreTimeline() {
+      const container = $('#aggTimeline');
+      let filtered = applyFilterToData(allAggregations);
+      const page = filtered.slice(timelineOffset, timelineOffset + PAGE_SIZE);
+
+      page.forEach(agg => {
+        container.appendChild(buildTimelineItem(agg));
+      });
+
+      timelineOffset += PAGE_SIZE;
+
+      if (timelineOffset >= filtered.length) {
+        $('#loadMoreBtn').classList.add('hidden');
+      }
+    }
+
+    function applyFilterToData(data) {
+      const projectFilter = ($('#filterProject')?.value || '').trim().toLowerCase();
+      const swFilter = ($('#filterSoftware')?.value || '').trim().toLowerCase();
+      const timeFilter = $('#filterTime')?.value || 'all';
+
+      let filtered = [...data];
+
+      if (projectFilter) {
+        filtered = filtered.filter(a =>
+          (a.project_name || '').toLowerCase().includes(projectFilter)
+        );
+      }
+
+      if (swFilter) {
+        filtered = filtered.filter(a =>
+          (a.software || []).some(s => s.toLowerCase().includes(swFilter))
+        );
+      }
+
+      if (timeFilter && timeFilter !== 'all') {
+        const now = new Date();
+        let cutoff;
+        switch (timeFilter) {
+          case 'today':
+            cutoff = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+            break;
+          case 'yesterday':
+            cutoff = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+            break;
+          case '3days':
+            cutoff = new Date(now.getTime() - 3 * 24 * 60 * 60 * 1000);
+            break;
+          case '7days':
+            cutoff = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+            break;
+        }
+        if (cutoff) {
+          const endCutoff = timeFilter === 'yesterday'
+            ? new Date(now.getFullYear(), now.getMonth(), now.getDate())
+            : null;
+
+          filtered = filtered.filter(a => {
+            const t = new Date(a.window_start);
+            if (t < cutoff) return false;
+            if (endCutoff && t >= endCutoff) return false;
+            return true;
+          });
+        }
+      }
+
+      return filtered;
+    }
+
+    function applyFilters() {
+      timelineOffset = 0;
+      refreshTimeline();
+    }
+
+    // ── Filters ────────────────────────────────────────────────────────────
+    const filterProject = $('#filterProject');
+    const filterSoftware = $('#filterSoftware');
+    const filterTime = $('#filterTime');
+    const filterClearBtn = $('#filterClear');
+    const loadMoreBtn = $('#loadMoreBtn');
+
+    if (filterProject) {
+      filterProject.addEventListener('input', debounce(() => {
+        activeSwFilter = null;
+        applyFilters();
+      }, 300));
+    }
+    if (filterSoftware) {
+      filterSoftware.addEventListener('input', debounce(() => {
+        activeSwFilter = filterSoftware.value.trim();
+        applyFilters();
+      }, 300));
+    }
+    if (filterTime) {
+      filterTime.addEventListener('change', () => applyFilters());
+    }
+    if (filterClearBtn) {
+      filterClearBtn.addEventListener('click', () => {
+        if (filterProject) filterProject.value = '';
+        if (filterSoftware) filterSoftware.value = '';
+        if (filterTime) filterTime.value = 'all';
+        activeSwFilter = null;
+        selectedBucket = null;
+        applyFilters();
+        refreshHeatmap();
+      });
+    }
+    if (loadMoreBtn) {
+      loadMoreBtn.addEventListener('click', loadMoreTimeline);
+    }
+
+    function debounce(fn, ms) {
+      let timer;
+      return (...args) => {
+        clearTimeout(timer);
+        timer = setTimeout(() => fn(...args), ms);
+      };
+    }
+
+    // ── Detail Modal ───────────────────────────────────────────────────────
+    const detailModal = $('#detailModal');
+    const modalContent = $('#modalContent');
+
+    async function showAggregationDetail(bucketKey) {
+      if (!window.lifeLens) return;
+
+      let agg;
+      // Try local cache first
+      agg = allAggregations.find(a => a.bucket_key === bucketKey);
+      if (!agg || !agg.description || agg.description.length < 20) {
+        // Fetch full detail from backend
+        agg = await window.lifeLens.getAggregationDetail(bucketKey);
+      }
+
+      if (!agg) {
+        modalContent.innerHTML = '<p style="color:var(--text-dim)">无法加载详情</p>';
+        detailModal.classList.remove('hidden');
+        return;
+      }
+
+      const timeRange = fmtTimeRange(agg.window_start, agg.window_end);
+      const tags = (agg.software || []).map(sw =>
+        `<span class="sw-tag">${escapeHtml(sw)}</span>`
+      ).join(' ') || '<span style="font-size:10px;color:var(--text-dim)">无</span>';
+      const todos = (agg.todos || []).length > 0
+        ? (agg.todos || []).map(t => `<li style="font-size:12px;color:rgba(255,255,255,0.7);margin-bottom:4px;">⚠️ ${escapeHtml(t)}</li>`).join('')
+        : '<span style="font-size:11px;color:var(--text-dim)">无</span>';
+
+      modalContent.innerHTML = `
+        <button class="modal-close" onclick="closeDetailModal()">✕</button>
+        <div class="modal-title">${escapeHtml(agg.project_name || '(未知项目)')}</div>
+        <div class="modal-meta">
+          <span class="cat-badge ${escapeHtml(agg.category || '工作')}">${escapeHtml(agg.category || '工作')}</span>
+          🕐 ${timeRange} · ${agg.entry_count || 0} 条截图记录
+        </div>
+        <div class="modal-section">
+          <h4>📝 详细描述</h4>
+          <div class="modal-desc">${escapeHtml(agg.description || '暂无描述')}</div>
+        </div>
+        <div class="modal-section">
+          <h4>💻 使用的软件</h4>
+          <div class="agg-card-tags">${tags}</div>
+        </div>
+        <div class="modal-section">
+          <h4>📌 可能的待办事项</h4>
+          <ul style="list-style:none;padding:0;">${todos}</ul>
+        </div>
+        ${agg.aggregated_at ? `<div style="font-size:10px;color:var(--text-dim);margin-top:10px;">汇总时间: ${fmtDateShort(agg.aggregated_at)}</div>` : ''}
+      `;
+
+      detailModal.classList.remove('hidden');
+    }
+
+    function closeDetailModal() {
+      detailModal.classList.add('hidden');
+    }
+
+    // Close modal on overlay click
+    if (detailModal) {
+      detailModal.addEventListener('click', (e) => {
+        if (e.target === detailModal) {
+          closeDetailModal();
+        }
+      });
+    }
+
+    // Close modal on Escape
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && detailModal && !detailModal.classList.contains('hidden')) {
+        closeDetailModal();
+      }
+    });
+
+    // ── Load Dynamic Tab Data ──────────────────────────────────────────────
+    async function loadDynamicTabData() {
+      if (!window.lifeLens) return;
+
+      try {
+        // Get aggregation status
+        const status = await window.lifeLens.getAggregationStatus();
+        updateAggStatus(status);
+
+        // Get heatmap data (last 24 hours for good coverage)
+        heatmapData = await window.lifeLens.getHeatmapData(1);
+        buildHeatmapGrid(heatmapData, status.queueKeys || []);
+
+        // Get all aggregations for timeline
+        allAggregations = await window.lifeLens.getAggregations({ limit: 200 });
+        refreshTimeline();
+      } catch (e) {
+        console.error('Failed to load dynamic tab data:', e);
+      }
+    }
+
+    // Initial load if dynamic tab is active
+    let dynamicTabLoaded = false;
+    const observer = new MutationObserver(() => {
+      if ($('#panel-dynamic')?.classList.contains('active') && !dynamicTabLoaded) {
+        dynamicTabLoaded = true;
+        loadDynamicTabData();
+      }
+    });
+    const panelDynamic = $('#panel-dynamic');
+    if (panelDynamic) {
+      observer.observe(panelDynamic, { attributes: true, attributeFilter: ['class'] });
+    }
+
+    // Also load on first click of dynamic tab
+    const dynamicTabBtn = $('#dynamicTabBtn');
+    if (dynamicTabBtn) {
+      dynamicTabBtn.addEventListener('click', () => {
+        if (!dynamicTabLoaded) {
+          dynamicTabLoaded = true;
+          loadDynamicTabData();
+        }
+      }, { once: false });
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // QA TAB
+    // ═══════════════════════════════════════════════════════════════════════
+    const qaChat = $('#qaChat');
+    const qaInput = $('#qaInput');
+    const qaSendBtn = $('#qaSendBtn');
+    let isAsking = false;
+
+    function addQABubble(type, content, extra = {}) {
+      if (!qaChat) return;
+      // Remove welcome message on first bubble
+      const welcome = qaChat.querySelector('.qa-welcome');
+      if (welcome) welcome.remove();
+
+      const div = document.createElement('div');
+      div.className = `qa-bubble ${type}`;
+
+      if (type === 'user') {
+        div.innerHTML = `👤 ${escapeHtml(content)}`;
+      } else if (type === 'search-step') {
+        const kwTags = (extra.keywords || []).map(k =>
+          `<span class="search-kw">${escapeHtml(k)}</span>`
+        ).join('');
+        div.innerHTML = `
+          🔍 第${extra.index}次搜索 ${kwTags}
+          <div class="search-detail">
+            <span>📅 ${extra.timeRange}</span>
+            <span>📂 ${extra.searchIn}</span>
+            <span>📋 ${extra.resultCount}条结果</span>
+          </div>`;
+      } else if (type === 'loading') {
+        div.innerHTML = '🤔 思考中<span class="dot-pulse">...</span>';
+      } else if (type === 'answer') {
+        div.innerHTML = `🤖 ${escapeHtml(content)}`;
+      }
+
+      qaChat.appendChild(div);
+      qaChat.scrollTop = qaChat.scrollHeight;
+      return div;
+    }
+
+    function removeLoadingBubble() {
+      const loading = qaChat?.querySelector('.qa-bubble.loading');
+      if (loading) loading.remove();
+    }
+
+    async function askQuestion() {
+      if (isAsking) return;
+      const question = (qaInput?.value || '').trim();
+      if (!question) return;
+
+      if (!window.lifeLens) {
+        addQABubble('answer', 'LifeLens 未连接到后台，请重启应用。');
+        return;
+      }
+
+      isAsking = true;
+      if (qaSendBtn) qaSendBtn.disabled = true;
+      if (qaInput) qaInput.value = '';
+
+      // Show user bubble
+      addQABubble('user', question);
+
+      // Show loading
+      addQABubble('loading');
+
+      try {
+        const result = await window.lifeLens.askQuestion(question);
+        removeLoadingBubble();
+
+        // Show search steps
+        if (result.searchSteps && result.searchSteps.length > 0) {
+          result.searchSteps.forEach((step, i) => {
+            addQABubble('search-step', '', {
+              index: i + 1,
+              keywords: step.keywords,
+              timeRange: step.timeRange,
+              searchIn: step.searchIn === 'aggregations' ? '10分钟汇总' :
+                        step.searchIn === 'entries' ? '20秒记录' : '全部',
+              resultCount: step.resultCount,
+            });
+          });
+        }
+
+        // Show answer
+        if (result.answer) {
+          addQABubble('answer', result.answer);
+        } else {
+          addQABubble('answer', '抱歉，未能获取回答。');
+        }
+      } catch (e) {
+        removeLoadingBubble();
+        addQABubble('answer', `出错了：${e.message || '未知错误'}`);
+      }
+
+      isAsking = false;
+      if (qaSendBtn) qaSendBtn.disabled = false;
+      if (qaInput) qaInput.focus();
+    }
+  </script>
+</body>
+</html>
